@@ -3,7 +3,9 @@
   "identifier": "default",
   "description": "主窗口：允许通过 data-tauri-drag-region 拖动一体化标题栏；允许前端监听后端事件（Bot 运行状态、退出确认）",
   "windows": [
-    "main"
+    "main",
+    "reminder-hud",
+    "reminder-pet"
   ],
   "permissions": [
     "core:window:allow-start-dragging",

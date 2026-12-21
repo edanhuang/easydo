@@ -457,3 +457,53 @@ fn groups_lists_every_group_including_empty_ones() {
         .stdout(predicate::str::contains("个人项目"))
         .stdout(predicate::str::contains("收件箱").not());
 }
+
+#[test]
+fn cli_add_and_mark_support_reminder_time() {
+    let (_root, path) = database();
+    let created = run_json(
+        &path,
+        &[
+            "add",
+            "评审会议",
+            "--group",
+            "工作",
+            "--remind",
+            "2026-12-21 18:00",
+            "--json",
+        ],
+    );
+    let id = created["id"].as_str().expect("todo id");
+    assert!(created["remindAt"]
+        .as_str()
+        .expect("remindAt")
+        .starts_with("2026-12-21T18:00:00"));
+
+    cli()
+        .arg("--database")
+        .arg(&path)
+        .arg("list")
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("remind"));
+
+    let updated = run_json(
+        &path,
+        &["mark", &id[..8], "--remind", "2026-12-22 09:30", "--json"],
+    );
+    assert!(updated["remindAt"]
+        .as_str()
+        .expect("updated remindAt")
+        .starts_with("2026-12-22T09:30:00"));
+
+    let cleared = run_json(&path, &["mark", &id[..8], "--clear-remind", "--json"]);
+    assert!(cleared["remindAt"].is_null());
+
+    cli()
+        .arg("--database")
+        .arg(&path)
+        .args(["mark", &id[..8], "--remind", "not-a-date"])
+        .assert()
+        .code(2)
+        .stderr(predicate::str::contains("提醒时间格式无效"));
+}

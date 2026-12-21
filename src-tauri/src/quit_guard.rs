@@ -43,5 +43,9 @@ pub fn running_count<R: Runtime>(app: &AppHandle<R>) -> usize {
 
 /// 交给前端弹窗确认，参数是正在运行的 Bot 数
 pub fn request_quit<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(main) = app.get_webview_window("main") {
+        let _ = main.show();
+        let _ = main.set_focus();
+    }
     let _ = app.emit(CONFIRM_QUIT_EVENT, running_count(app));
 }

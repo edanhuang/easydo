@@ -115,10 +115,16 @@ struct ListArgs {
 }
 
 #[derive(Debug, Args)]
+#[command(
+    after_help = "示例:\n  easydo add \"提交周报\" --group 工作\n  easydo add \"提交周报\" --group 工作 --remind \"2026-12-21 18:00\" --json\n  easydo add \"开会\" --group 工作 --remind 18:00"
+)]
 struct AddArgs {
     detail: String,
     #[arg(long = "group")]
     groups: Vec<String>,
+    /// 提醒时间，支持 YYYY-MM-DD HH:mm、HH:mm（今日）或 RFC3339
+    #[arg(long)]
+    remind: Option<String>,
     #[arg(long)]
     json: bool,
 }
@@ -134,7 +140,7 @@ struct UpdateArgs {
 
 #[derive(Debug, Args)]
 #[command(
-    after_help = "示例:\n  easydo mark <todo-id> --priority high --json\n  easydo mark <todo-id> --priority normal\n  easydo mark <todo-id> --suspend\n  easydo mark <todo-id> --resume"
+    after_help = "示例:\n  easydo mark <todo-id> --priority high --json\n  easydo mark <todo-id> --priority normal\n  easydo mark <todo-id> --suspend\n  easydo mark <todo-id> --resume\n  easydo mark <todo-id> --remind \"2026-12-21 18:00\"\n  easydo mark <todo-id> --remind 18:00\n  easydo mark <todo-id> --clear-remind"
 )]
 struct MarkArgs {
     selector: String,
@@ -146,6 +152,12 @@ struct MarkArgs {
     /// 取消挂起，回到原排序位置
     #[arg(long)]
     resume: bool,
+    /// 设置或修改提醒时间，支持 YYYY-MM-DD HH:mm、HH:mm（今日）或 RFC3339
+    #[arg(long, conflicts_with = "clear_remind")]
+    remind: Option<String>,
+    /// 清除提醒时间
+    #[arg(long)]
+    clear_remind: bool,
     #[arg(long)]
     json: bool,
 }
@@ -240,6 +252,11 @@ fn run(cli: Cli) -> Result<()> {
                     if args.groups.is_empty() {
                         return Err(EasyDoError::invalid("至少需要指定一个 Group"));
                     }
+                    let normalized_remind = args
+                        .remind
+                        .as_deref()
+                        .map(todo_service::parse_reminder_time)
+                        .transpose()?;
                     let mut group_ids = Vec::new();
                     for selector in args.groups {
                         let group = resolve_group(&conn, &selector)?;
@@ -247,7 +264,7 @@ fn run(cli: Cli) -> Result<()> {
                             group_ids.push(group.id);
                         }
                     }
-                    let todo = todo_service::create_todo(
+                    let mut todo = todo_service::create_todo(
                         &mut conn,
                         CreateTodoInput {
                             detail: args.detail,
@@ -255,6 +272,9 @@ fn run(cli: Cli) -> Result<()> {
                             tag_ids: Vec::new(),
                         },
                     )?;
+                    if let Some(remind_at) = normalized_remind.as_deref() {
+                        todo = todo_service::set_todo_reminder(&mut conn, &todo.id, Some(remind_at))?;
+                    }
                     print_todo(&todo, args.json)
                 }
                 Commands::Inbox { command } => match command {
@@ -299,7 +319,14 @@ fn run(cli: Cli) -> Result<()> {
                     } else {
                         None
                     };
-                    if priority.is_none() && suspended.is_none() {
+                    let remind_update = if args.clear_remind {
+                        Some(None)
+                    } else if let Some(raw) = args.remind.as_deref() {
+                        Some(Some(todo_service::parse_reminder_time(raw)?))
+                    } else {
+                        None
+                    };
+                    if priority.is_none() && suspended.is_none() && remind_update.is_none() {
                         return Err(EasyDoError::invalid(
                             "至少需要指定一个标记参数，如 --priority high",
                         ));
@@ -310,6 +337,13 @@ fn run(cli: Cli) -> Result<()> {
                     }
                     if let Some(suspended) = suspended {
                         todo = Some(todo_service::set_todo_suspended(&mut conn, &id, suspended)?);
+                    }
+                    if let Some(remind_at) = remind_update {
+                        todo = Some(todo_service::set_todo_reminder(
+                            &mut conn,
+                            &id,
+                            remind_at.as_deref(),
+                        )?);
                     }
                     print_todo(&todo.expect("at least one mark applied"), args.json)
                 }
@@ -559,6 +593,9 @@ fn todo_marks(todo: &TodoWithRelations) -> String {
     if todo.suspended_at.is_some() {
         marks.push("suspended");
     }
+    if todo.remind_at.is_some() {
+        marks.push("remind");
+    }
     marks.join(",")
 }
 
@@ -631,6 +668,8 @@ mod tests {
             status: "active".to_string(),
             priority: "normal".to_string(),
             suspended_at: None,
+            remind_at: None,
+            reminder_dismissed_stage: None,
             extra_text: None,
             created_at: String::new(),
             updated_at: String::new(),

@@ -189,6 +189,7 @@ function makeTodo(id: string, detail: string, sortOrder: number): Todo {
     status: "active",
     priority: "normal",
     suspendedAt: null,
+    remindAt: null,
     extraText: null,
     groups: [group],
     tags: [],

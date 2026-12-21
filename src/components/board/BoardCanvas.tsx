@@ -37,6 +37,7 @@ import { useBotActivity } from "@/components/bots/BotActivity";
 import { fmtPoint, logCanvas, shortId } from "@/lib/canvasLog";
 import { cn } from "@/lib/utils";
 import type { CanvasPosition, Todo, TodoPriority } from "../../types";
+import { ReminderBadge } from "./ReminderBadge";
 import { TodoCard } from "./TodoCard";
 
 const DRAG_THRESHOLD = 4;
@@ -76,6 +77,9 @@ interface BoardCanvasProps {
   onArchiveTodo: (id: string) => void;
   onSetTodoPriority: (id: string, priority: TodoPriority) => void;
   onSetTodoSuspended: (id: string, suspended: boolean) => void;
+  now?: Date;
+  onOpenTodoReminder?: (id: string) => void;
+  onClearTodoReminder?: (id: string) => void;
   onPlaceTodos: (positions: CanvasPosition[]) => void;
   /** 双击空白处写好的新卡片：内容非空时在该位置新建 Todo */
   onCreateTodoAt: (detail: string, x: number, y: number) => void;
@@ -157,6 +161,9 @@ export function BoardCanvas({
   onArchiveTodo,
   onSetTodoPriority,
   onSetTodoSuspended,
+  now = new Date(),
+  onOpenTodoReminder,
+  onClearTodoReminder,
   onPlaceTodos,
   onCreateTodoAt,
   onShowSuspended,
@@ -751,6 +758,9 @@ export function BoardCanvas({
       onArchive: () => onArchiveTodo(todo.id),
       onSetPriority: (priority: TodoPriority) => onSetTodoPriority(todo.id, priority),
       onSetSuspended: (suspended: boolean) => onSetTodoSuspended(todo.id, suspended),
+      now,
+      onOpenReminder: onOpenTodoReminder ? () => onOpenTodoReminder(todo.id) : undefined,
+      onClearReminder: onClearTodoReminder ? () => onClearTodoReminder(todo.id) : undefined,
     };
   }
 
@@ -839,12 +849,20 @@ export function BoardCanvas({
                     }}
                   >
                     <CanvasBotTag todoId={todo.id} />
-                    <span
-                      data-canvas-groups
-                      className="pointer-events-none absolute bottom-full right-0 mb-1 max-w-full truncate rounded-[3px] bg-easydo-surfaceActive px-1.5 text-[11px] leading-[18px] text-easydo-textSecondary opacity-0 transition-opacity duration-150 group-hover/canvas-item:opacity-100"
-                    >
-                      {todo.groups.map((group) => group.name).join("、")}
-                    </span>
+                    <div className="pointer-events-none absolute bottom-full right-0 mb-1 flex max-w-full items-center gap-1.5">
+                      {todo.remindAt ? <ReminderBadge todo={todo} now={now} /> : null}
+                      <span
+                        data-canvas-groups
+                        className={cn(
+                          "truncate rounded-[3px] bg-easydo-surfaceActive text-[11px] leading-[18px] text-easydo-textSecondary transition-all duration-150",
+                          todo.remindAt
+                            ? "max-w-0 overflow-hidden px-0 opacity-0 group-hover/canvas-item:max-w-[140px] group-hover/canvas-item:px-1.5 group-hover/canvas-item:opacity-100"
+                            : "max-w-full px-1.5 opacity-0 group-hover/canvas-item:opacity-100",
+                        )}
+                      >
+                        {todo.groups.map((group) => group.name).join("、")}
+                      </span>
+                    </div>
                     <TodoCard
                       {...cardProps(todo)}
                       variant="canvas"

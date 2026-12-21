@@ -148,6 +148,7 @@ function makeTodo(
     status,
     priority: "normal",
     suspendedAt: null,
+    remindAt: null,
     extraText: null,
     groups: [],
     tags: [],

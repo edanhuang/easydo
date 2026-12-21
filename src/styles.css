@@ -302,6 +302,19 @@
     overflow: hidden;
   }
 
+  html.reminder-hud-window,
+  html.reminder-hud-window body,
+  html.reminder-hud-window #root {
+    background: transparent !important;
+    min-width: 0 !important;
+  }
+
+  /* 悬浮小石头平时保持静止零重绘 */
+  html.reminder-hud-window .steward-float,
+  html.reminder-hud-window .steward-eye {
+    animation: none !important;
+  }
+
   button,
   input {
     font: inherit;

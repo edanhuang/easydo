@@ -67,6 +67,7 @@ vi.mock("./lib/api", () => ({
   listGroups: vi.fn(),
   listTodos: vi.fn(),
   moveTodoFromInbox: vi.fn(),
+  onTodosChanged: vi.fn(async () => () => undefined),
   reopenTodo: vi.fn(),
   reorderTodosInGroup: vi.fn(),
   saveAppearanceSettings: vi.fn(),
@@ -75,6 +76,7 @@ vi.mock("./lib/api", () => ({
   saveShortcutSettings: vi.fn(),
   setBoardViewGroupMembership: vi.fn(),
   setTodoPriority: vi.fn(),
+  setTodoReminder: vi.fn(),
   updateTodoDetail: vi.fn(),
 }));
 
@@ -203,6 +205,7 @@ function makeTodo(id: string, detail: string, status: Todo["status"], todoGroups
     status,
     priority: "normal",
     suspendedAt: null,
+    remindAt: null,
     extraText: null,
     groups: todoGroups,
     tags: [],

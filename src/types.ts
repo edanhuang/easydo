@@ -24,6 +24,8 @@ export interface Todo {
   status: TodoStatus;
   priority: TodoPriority;
   suspendedAt: string | null;
+  remindAt: string | null;
+  reminderDismissedStage?: "upcoming" | "due" | null;
   extraText: string | null;
   createdAt: string;
   updatedAt: string;
@@ -74,6 +76,11 @@ export type ResolvedThemeMode = "light" | "dark";
 export interface AppearanceSettings {
   version: number;
   mode: ThemeMode;
+}
+
+export interface ReminderHudSettings {
+  version: number;
+  enabled: boolean;
 }
 
 export interface LayoutSettings {

@@ -17,6 +17,7 @@ import type {
   CliInstallStatus,
   Group,
   LayoutSettings,
+  ReminderHudSettings,
   ShortcutSettings,
   SkillDefinition,
   SkillInstallLocationStatus,
@@ -102,6 +103,68 @@ export function setTodoPriority(id: string, priority: TodoPriority): Promise<Tod
 
 export function setTodoSuspended(id: string, suspended: boolean): Promise<Todo> {
   return invoke("set_todo_suspended", { id, suspended });
+}
+
+export function setTodoReminder(id: string, remindAt: string | null): Promise<Todo> {
+  return invoke("set_todo_reminder", { id, remindAt });
+}
+
+export function dismissTodoReminder(id: string, stage: "upcoming" | "due"): Promise<Todo> {
+  return invoke("dismiss_todo_reminder", { id, stage });
+}
+
+export function listActiveReminders(): Promise<Todo[]> {
+  return invoke("list_active_reminders");
+}
+
+export function resizeReminderHud(height: number): Promise<void> {
+  return invoke("resize_reminder_hud", { height });
+}
+
+export function setReminderPanelMode(mode: "expanded" | "collapsed" | "menu"): Promise<void> {
+  return invoke("set_reminder_panel_mode", { mode });
+}
+
+export function hideReminderPanelWindow(): Promise<void> {
+  return invoke("hide_reminder_panel_window");
+}
+
+export function onReminderPanelMode(
+  handler: (mode: "expanded" | "collapsed" | "menu") => void,
+): Promise<() => void> {
+  return listen<"expanded" | "collapsed" | "menu">("reminder-panel-mode", (event) =>
+    handler(event.payload),
+  );
+}
+
+export function moveReminderHud(dx: number, dy: number): Promise<void> {
+  return invoke("move_reminder_hud", { dx, dy });
+}
+
+export function hideReminderHudTemporarily(): Promise<void> {
+  return invoke("hide_reminder_hud_temporarily");
+}
+
+export function disableReminderHud(): Promise<ReminderHudSettings> {
+  return invoke("disable_reminder_hud");
+}
+
+export function getReminderHudSettings(): Promise<ReminderHudSettings> {
+  return invoke("get_reminder_hud_settings");
+}
+
+export function saveReminderHudSettings(
+  settings: ReminderHudSettings,
+): Promise<ReminderHudSettings> {
+  return invoke("save_reminder_hud_settings", { settings });
+}
+
+export function onRemindersChanged(handler: (todos: Todo[]) => void): Promise<() => void> {
+  return listen<Todo[]>("reminders-changed", (event) => handler(event.payload));
+}
+
+export function onTodosChanged(handler: () => void): Promise<() => void> {
+  return listen("todos-changed", () => handler());
 }
 
 export function reorderTodosInGroup(groupId: string, todoIds: string[]): Promise<void> {

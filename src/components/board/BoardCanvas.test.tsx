@@ -302,6 +302,7 @@ function makeTodo(id = "todo-1", detail = "第一条"): Todo {
     status: "active",
     priority: "normal",
     suspendedAt: null,
+    remindAt: null,
     extraText: null,
     groups: [],
     tags: [],

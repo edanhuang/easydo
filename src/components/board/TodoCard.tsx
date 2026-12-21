@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type CSSProperties } from "react";
 import type { DraggableAttributes, DraggableSyntheticListeners } from "@dnd-kit/core";
-import { Archive, Bot as BotIcon, Check, CircleCheck, CirclePause, CirclePlay, CircleStop, Flag, GripVertical, Plus, RotateCcw } from "lucide-react";
+import { AlarmClock, AlarmClockOff, Archive, Bot as BotIcon, Check, CircleCheck, CirclePause, CirclePlay, CircleStop, Flag, GripVertical, Plus, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   ContextMenu,
@@ -18,6 +18,7 @@ import { useBotActivity } from "@/components/bots/BotActivity";
 import { Textarea } from "@/components/ui/textarea";
 import { parseChecklistLine, toggleChecklistLineAtIndex } from "@/lib/checklist";
 import { cn } from "@/lib/utils";
+import { ReminderBadge } from "./ReminderBadge";
 import type { Todo, TodoPriority } from "../../types";
 
 interface TodoCardProps {
@@ -51,6 +52,9 @@ interface TodoCardProps {
   onArchive: () => void;
   onSetPriority: (priority: TodoPriority) => void;
   onSetSuspended: (suspended: boolean) => void;
+  now?: Date;
+  onOpenReminder?: () => void;
+  onClearReminder?: () => void;
 }
 
 // 高优 Todo 叠一层很浅的重点色；用渐变叠在原底色上，不替换底色本身，列表的悬停/选中底色也照常生效
@@ -84,6 +88,9 @@ export function TodoCard({
   onArchive,
   onSetPriority,
   onSetSuspended,
+  now = new Date(),
+  onOpenReminder,
+  onClearReminder,
 }: TodoCardProps) {
   const done = todo.status === "done";
   const highPriority = todo.priority === "high";
@@ -359,7 +366,8 @@ export function TodoCard({
           )}
 
           {canvas ? null : (
-          <span className="-my-1 flex shrink-0 items-center gap-1">
+          <span className="-my-1 flex shrink-0 items-center gap-1.5">
+            {todo.remindAt ? <ReminderBadge todo={todo} now={now} /> : null}
             {/* 操作按钮区：悬停才显示，固定占一个按钮宽，正文不会因悬停重排；按钮多了向左展开 */}
             <span data-row-actions className="relative size-7 shrink-0">
               <span className="absolute inset-y-0 right-0 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
@@ -437,6 +445,26 @@ export function TodoCard({
             {suspended ? <CirclePlay /> : <CirclePause />}
             {suspended ? "取消挂起" : "挂起"}
           </ContextMenuItem>
+          {onOpenReminder ? (
+            <ContextMenuItem
+              onSelect={() => {
+                onOpenReminder();
+              }}
+            >
+              <AlarmClock className="text-easydo-gold" />
+              {todo.remindAt ? "修改提醒" : "设置提醒"}
+            </ContextMenuItem>
+          ) : null}
+          {todo.remindAt && onClearReminder ? (
+            <ContextMenuItem
+              onSelect={() => {
+                onClearReminder();
+              }}
+            >
+              <AlarmClockOff />
+              清除提醒
+            </ContextMenuItem>
+          ) : null}
         </ContextMenuGroup>
         {canvas ? (
           <>

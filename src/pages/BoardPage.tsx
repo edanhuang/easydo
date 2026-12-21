@@ -21,6 +21,7 @@ import {
   listGroups,
   listTodos,
   moveTodoFromInbox,
+  onTodosChanged,
   reopenTodo,
   reorderTodosInGroup,
   saveBoardLayoutMode,
@@ -28,6 +29,7 @@ import {
   saveSelectedBoardViewId,
   setBoardViewGroupMembership,
   setTodoPriority,
+  setTodoReminder,
   setTodoSuspended,
   updateTodoDetail,
 } from "../lib/api";
@@ -51,6 +53,7 @@ import type {
 } from "../types";
 import { BoardCanvas } from "../components/board/BoardCanvas";
 import { GroupSection } from "../components/board/GroupSection";
+import { ReminderDialog } from "../components/board/ReminderDialog";
 import {
   BoardViewSwitcher,
   type BoardViewTransitionDirection,
@@ -108,6 +111,8 @@ export function BoardPage({
   const [expandedSuspendedGroupIds, setExpandedSuspendedGroupIds] = useState<Set<string>>(
     () => new Set(),
   );
+  const [reminderTodoId, setReminderTodoId] = useState<string | null>(null);
+  const [now, setNow] = useState(() => new Date());
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -572,6 +577,45 @@ export function BoardPage({
     }
   }
 
+  async function handleSetTodoReminder(id: string, remindAt: string | null) {
+    setError(null);
+    try {
+      const updated = await setTodoReminder(id, remindAt);
+      setTodos((items) => items.map((item) => (item.id === id ? updated : item)));
+      selectTodo(updated.id);
+    } catch (nextError) {
+      setError(String(nextError));
+      throw nextError;
+    }
+  }
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    let active = true;
+    onTodosChanged(() => {
+      if (active) {
+        void refreshTodosForCurrentView();
+      }
+    })
+      .then((fn) => {
+        if (active) {
+          unlisten = fn;
+        } else {
+          fn();
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, [refreshTodosForCurrentView]);
+
   function toggleSuspendedExpanded(groupId: string) {
     setExpandedSuspendedGroupIds((current) => {
       const next = new Set(current);
@@ -766,7 +810,7 @@ export function BoardPage({
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
-      if (settingsOpen || editingTodoId) {
+      if (settingsOpen || editingTodoId || reminderTodoId) {
         return;
       }
 
@@ -970,6 +1014,9 @@ export function BoardPage({
               onArchiveTodo={(id) => void handleArchiveTodo(id)}
               onSetTodoPriority={(id, priority) => void handleSetTodoPriority(id, priority)}
               onSetTodoSuspended={(id, suspended) => void handleSetTodoSuspended(id, suspended)}
+              now={now}
+              onOpenTodoReminder={(id) => setReminderTodoId(id)}
+              onClearTodoReminder={(id) => void handleSetTodoReminder(id, null)}
               onPlaceTodos={handlePlaceCanvasTodos}
               onCreateTodoAt={(detail, x, y) => void createTodoAt(detail, x, y)}
               onShowSuspended={() => {
@@ -1027,6 +1074,9 @@ export function BoardPage({
                   onArchiveTodo={(id) => void handleArchiveTodo(id)}
                   onSetTodoPriority={(id, priority) => void handleSetTodoPriority(id, priority)}
                   onSetTodoSuspended={(id, suspended) => void handleSetTodoSuspended(id, suspended)}
+                  now={now}
+                  onOpenTodoReminder={(id) => setReminderTodoId(id)}
+                  onClearTodoReminder={(id) => void handleSetTodoReminder(id, null)}
                   suspendedExpanded={expandedSuspendedGroupIds.has(group.id)}
                   onToggleSuspendedExpanded={() => toggleSuspendedExpanded(group.id)}
                   dragState={dragState}
@@ -1061,6 +1111,15 @@ export function BoardPage({
         />
       </div>
     </div>
+    <ReminderDialog
+      todo={reminderTodoId ? (todos.find((item) => item.id === reminderTodoId) ?? null) : null}
+      onOpenChange={(open) => {
+        if (!open) {
+          setReminderTodoId(null);
+        }
+      }}
+      onSave={handleSetTodoReminder}
+    />
     </DndContext>
   );
 }

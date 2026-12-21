@@ -1,6 +1,7 @@
 mod bot_runner;
 mod commands;
 mod quit_guard;
+mod reminder_hud;
 pub mod core;
 
 use std::sync::Mutex;
@@ -49,6 +50,7 @@ pub fn run() {
             });
             // 上次退出时还标着运行中的 Bot：接回还在后台跑的，同步已经跑完的
             bot_runner::recover(app.handle().clone());
+            reminder_hud::start(app.handle().clone());
             quit_guard::install_menu(app.handle())?;
             thread::spawn(move || loop {
                 thread::sleep(Duration::from_secs(15 * 60));
@@ -58,12 +60,12 @@ pub fn run() {
             });
             Ok(())
         })
-        // 关窗口等同于退出：有 Bot 在跑时先拦下，交给前端确认
+        // ⌘W / 点红叉只隐藏主窗口（保持后台提醒守护运行），点击程序坞图标时重新显示；只有 ⌘Q 才真正退出
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
-                if quit_guard::running_count(window.app_handle()) > 0 {
+                if window.label() == "main" {
                     api.prevent_close();
-                    quit_guard::request_quit(window.app_handle());
+                    let _ = window.hide();
                 }
             }
         })
@@ -128,10 +130,31 @@ pub fn run() {
             commands::save_shortcut_settings,
             commands::set_board_view_group_membership,
             commands::set_todo_priority,
+            commands::set_todo_reminder,
+            commands::dismiss_todo_reminder,
+            commands::list_active_reminders,
+            commands::resize_reminder_hud,
+            commands::set_reminder_panel_mode,
+            commands::hide_reminder_panel_window,
+            commands::move_reminder_hud,
+            commands::hide_reminder_hud_temporarily,
+            commands::disable_reminder_hud,
+            commands::get_reminder_hud_settings,
+            commands::save_reminder_hud_settings,
             commands::set_todo_suspended,
             commands::update_todo_detail,
         ])
         // 退出时不结束 Bot：它们在后台继续跑完，下次启动时同步结果
-        .run(tauri::generate_context!())
-        .expect("failed to run EasyDo");
+        .build(tauri::generate_context!())
+        .expect("failed to build EasyDo")
+        .run(|app_handle, event| {
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Reopen { .. } = event {
+                if let Some(main) = app_handle.get_webview_window("main") {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                }
+            }
+            let _ = (&app_handle, &event);
+        });
 }

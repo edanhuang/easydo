@@ -107,6 +107,7 @@ function makeTodo(id: string, detail: string): Todo {
     status: "active",
     priority: "normal",
     suspendedAt: null,
+    remindAt: null,
     extraText: null,
     groups: [],
     tags: [],

@@ -28,16 +28,19 @@ import { cn } from "@/lib/utils";
 import {
   chooseSkillInstallDirectory,
   getCliInstallStatus,
+  getReminderHudSettings,
   getSkillInstallStatuses,
   getTerminalSettings,
   installCliTool,
   installSkillToTarget,
   listAvailableSkills,
+  saveReminderHudSettings,
   saveTerminalSettings,
 } from "@/lib/api";
 import type {
   AppearanceSettings,
   CliInstallStatus,
+  ReminderHudSettings,
   ShortcutSettings,
   SkillDefinition,
   SkillInstallLocationStatus,
@@ -47,6 +50,7 @@ import type {
 } from "@/types";
 
 const DEFAULT_TERMINAL_SETTINGS: TerminalSettings = { version: 1, app: "terminal" };
+const DEFAULT_REMINDER_HUD_SETTINGS: ReminderHudSettings = { version: 1, enabled: true };
 
 const TERMINAL_OPTIONS: Array<{ value: TerminalApp; label: string }> = [
   { value: "terminal", label: "终端" },
@@ -96,6 +100,9 @@ export function SettingsDialog({
   const [shortcutDraft, setShortcutDraft] = useState(shortcutSettings);
   const [appearanceDraft, setAppearanceDraft] = useState(appearanceSettings);
   const [terminalDraft, setTerminalDraft] = useState<TerminalSettings>(DEFAULT_TERMINAL_SETTINGS);
+  const [reminderHudDraft, setReminderHudDraft] = useState<ReminderHudSettings>(
+    DEFAULT_REMINDER_HUD_SETTINGS,
+  );
   const [capturingAction, setCapturingAction] = useState<ShortcutAction | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
@@ -118,6 +125,10 @@ export function SettingsDialog({
         .then(() => getTerminalSettings())
         .then(setTerminalDraft)
         .catch(() => setTerminalDraft(DEFAULT_TERMINAL_SETTINGS));
+      Promise.resolve()
+        .then(() => getReminderHudSettings())
+        .then(setReminderHudDraft)
+        .catch(() => setReminderHudDraft(DEFAULT_REMINDER_HUD_SETTINGS));
       setErrors([]);
       setCapturingAction(null);
       setCliLoading(true);
@@ -200,6 +211,9 @@ export function SettingsDialog({
         onSaveShortcuts(shortcutDraft),
         onSaveAppearance(appearanceDraft),
         saveTerminalSettings(terminalDraft),
+        Promise.resolve()
+          .then(() => saveReminderHudSettings(reminderHudDraft))
+          .catch(() => undefined),
       ]);
       onOpenChange(false);
     } finally {
@@ -308,6 +322,35 @@ export function SettingsDialog({
                     {option.label}
                   </ToggleGroupItem>
                 ))}
+              </ToggleGroup>
+            </SettingsRow>
+          </SettingsSection>
+
+          <SettingsSection title="提醒">
+            <SettingsRow label="小石头悬浮提醒">
+              <ToggleGroup
+                type="single"
+                aria-label="小石头悬浮提醒"
+                value={reminderHudDraft.enabled ? "on" : "off"}
+                onValueChange={(value) => {
+                  if (value === "on" || value === "off") {
+                    setReminderHudDraft({ version: 1, enabled: value === "on" });
+                  }
+                }}
+                className="rounded border border-easydo-borderSoft bg-easydo-bgSoft p-0.5"
+              >
+                <ToggleGroupItem
+                  value="on"
+                  className="h-6 rounded px-2.5 text-xs text-easydo-textMuted hover:bg-transparent hover:text-easydo-cream data-[state=on]:bg-easydo-surface data-[state=on]:text-easydo-cream data-[state=on]:shadow-easydo-lavender"
+                >
+                  开启
+                </ToggleGroupItem>
+                <ToggleGroupItem
+                  value="off"
+                  className="h-6 rounded px-2.5 text-xs text-easydo-textMuted hover:bg-transparent hover:text-easydo-cream data-[state=on]:bg-easydo-surface data-[state=on]:text-easydo-cream data-[state=on]:shadow-easydo-lavender"
+                >
+                  关闭
+                </ToggleGroupItem>
               </ToggleGroup>
             </SettingsRow>
           </SettingsSection>

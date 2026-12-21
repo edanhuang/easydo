@@ -44,6 +44,9 @@ interface GroupSectionProps {
   onArchiveTodo: (id: string) => void;
   onSetTodoPriority: (id: string, priority: TodoPriority) => void;
   onSetTodoSuspended: (id: string, suspended: boolean) => void;
+  now?: Date;
+  onOpenTodoReminder?: (id: string) => void;
+  onClearTodoReminder?: (id: string) => void;
   suspendedExpanded: boolean;
   onToggleSuspendedExpanded: () => void;
   dragState: {
@@ -91,6 +94,9 @@ export function GroupSection({
   onArchiveTodo,
   onSetTodoPriority,
   onSetTodoSuspended,
+  now = new Date(),
+  onOpenTodoReminder,
+  onClearTodoReminder,
   suspendedExpanded,
   onToggleSuspendedExpanded,
   dragState,
@@ -184,6 +190,9 @@ export function GroupSection({
       onArchive: () => onArchiveTodo(todo.id),
       onSetPriority: (priority: TodoPriority) => onSetTodoPriority(todo.id, priority),
       onSetSuspended: (suspended: boolean) => onSetTodoSuspended(todo.id, suspended),
+      now,
+      onOpenReminder: onOpenTodoReminder ? () => onOpenTodoReminder(todo.id) : undefined,
+      onClearReminder: onClearTodoReminder ? () => onClearTodoReminder(todo.id) : undefined,
     };
   }
 

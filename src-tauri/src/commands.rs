@@ -8,8 +8,8 @@ use crate::core::cli_install::{bundled_cli_path, inspect_cli_install, install_cl
 use crate::core::db::now_iso;
 use crate::core::models::{
     AppearanceSettings, BoardViewWithGroups, CanvasPosition, CliInstallStatus,
-    DailyTodoWithRelations, Group, LayoutSettings, ShortcutBinding, ShortcutSettings,
-    TodoWithRelations,
+    DailyTodoWithRelations, Group, LayoutSettings, ReminderHudSettings, ShortcutBinding,
+    ShortcutSettings, TodoWithRelations,
 };
 use crate::core::skills::{
     custom_location_statuses, default_location_statuses, install_skill_to_custom_root,
@@ -17,6 +17,7 @@ use crate::core::skills::{
     SkillInstallLocationStatus,
 };
 use crate::bot_runner;
+use crate::reminder_hud;
 use crate::core::bot_agent;
 use crate::core::bot_service::{
     self, ActiveBotRun, Bot, BotConversation, BotInput, BotMessage, DispatchPreview, TodoUnread,
@@ -78,12 +79,16 @@ pub fn list_daily_todos(state: State<'_, AppState>) -> CommandResult<Vec<DailyTo
 
 #[tauri::command]
 pub fn update_todo_detail(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     id: String,
     detail: String,
 ) -> CommandResult<TodoWithRelations> {
     let mut conn = lock_conn(&state)?;
-    todo_service::update_todo_detail(&mut conn, &id, &detail).map_err(to_string)
+    let updated = todo_service::update_todo_detail(&mut conn, &id, &detail).map_err(to_string)?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    Ok(updated)
 }
 
 #[tauri::command]
@@ -105,6 +110,114 @@ pub fn set_todo_suspended(
 ) -> CommandResult<TodoWithRelations> {
     let mut conn = lock_conn(&state)?;
     todo_service::set_todo_suspended(&mut conn, &id, suspended).map_err(to_string)
+}
+
+#[tauri::command]
+pub fn set_todo_reminder(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    remind_at: Option<String>,
+) -> CommandResult<TodoWithRelations> {
+    let mut conn = lock_conn(&state)?;
+    let updated =
+        todo_service::set_todo_reminder(&mut conn, &id, remind_at.as_deref()).map_err(to_string)?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn dismiss_todo_reminder(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+    stage: String,
+) -> CommandResult<TodoWithRelations> {
+    let mut conn = lock_conn(&state)?;
+    let updated = todo_service::dismiss_todo_reminder(&mut conn, &id, &stage).map_err(to_string)?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    reminder_hud::notify_todos_changed(&app);
+    Ok(updated)
+}
+
+#[tauri::command]
+pub fn list_active_reminders(state: State<'_, AppState>) -> CommandResult<Vec<TodoWithRelations>> {
+    let conn = lock_conn(&state)?;
+    todo_service::list_active_reminders_now(&conn).map_err(to_string)
+}
+
+#[tauri::command]
+pub fn resize_reminder_hud(app: tauri::AppHandle, height: f64) -> CommandResult<()> {
+    reminder_hud::resize_hud_height(&app, height);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn set_reminder_panel_mode(app: tauri::AppHandle, mode: String) -> CommandResult<()> {
+    reminder_hud::set_panel_mode(&app, &mode);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_reminder_panel_window(app: tauri::AppHandle) -> CommandResult<()> {
+    reminder_hud::hide_panel_window(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn move_reminder_hud(app: tauri::AppHandle, dx: f64, dy: f64) -> CommandResult<()> {
+    reminder_hud::move_by(&app, dx, dy);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn hide_reminder_hud_temporarily(app: tauri::AppHandle) -> CommandResult<()> {
+    reminder_hud::hide_temporarily(&app);
+    Ok(())
+}
+
+#[tauri::command]
+pub fn disable_reminder_hud(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> CommandResult<ReminderHudSettings> {
+    let conn = lock_conn(&state)?;
+    let saved = reminder_hud::save_settings_to_conn(
+        &conn,
+        ReminderHudSettings {
+            version: 1,
+            enabled: false,
+        },
+    )?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn get_reminder_hud_settings(
+    state: State<'_, AppState>,
+) -> CommandResult<ReminderHudSettings> {
+    let conn = lock_conn(&state)?;
+    reminder_hud::get_settings_from_conn(&conn)
+}
+
+#[tauri::command]
+pub fn save_reminder_hud_settings(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    settings: ReminderHudSettings,
+) -> CommandResult<ReminderHudSettings> {
+    let conn = lock_conn(&state)?;
+    let saved = reminder_hud::save_settings_to_conn(&conn, settings)?;
+    drop(conn);
+    if saved.enabled {
+        reminder_hud::clear_temporary_hide();
+    }
+    reminder_hud::sync_now(&app);
+    Ok(saved)
 }
 
 #[tauri::command]
@@ -134,27 +247,56 @@ pub fn count_inbox_todos(state: State<'_, AppState>) -> CommandResult<i64> {
 }
 
 #[tauri::command]
-pub fn complete_todo(state: State<'_, AppState>, id: String) -> CommandResult<TodoWithRelations> {
+pub fn complete_todo(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<TodoWithRelations> {
     let mut conn = lock_conn(&state)?;
-    todo_service::complete_todo(&mut conn, &id).map_err(to_string)
+    let updated = todo_service::complete_todo(&mut conn, &id).map_err(to_string)?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    reminder_hud::notify_todos_changed(&app);
+    Ok(updated)
 }
 
 #[tauri::command]
-pub fn reopen_todo(state: State<'_, AppState>, id: String) -> CommandResult<TodoWithRelations> {
+pub fn reopen_todo(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<TodoWithRelations> {
     let mut conn = lock_conn(&state)?;
-    todo_service::reopen_todo(&mut conn, &id).map_err(to_string)
+    let updated = todo_service::reopen_todo(&mut conn, &id).map_err(to_string)?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    Ok(updated)
 }
 
 #[tauri::command]
-pub fn archive_todo(state: State<'_, AppState>, id: String) -> CommandResult<TodoWithRelations> {
+pub fn archive_todo(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<TodoWithRelations> {
     let mut conn = lock_conn(&state)?;
-    todo_service::archive_todo(&mut conn, &id).map_err(to_string)
+    let updated = todo_service::archive_todo(&mut conn, &id).map_err(to_string)?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    Ok(updated)
 }
 
 #[tauri::command]
-pub fn delete_todo(state: State<'_, AppState>, id: String) -> CommandResult<()> {
+pub fn delete_todo(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> CommandResult<()> {
     let conn = lock_conn(&state)?;
-    todo_service::delete_todo(&conn, &id).map_err(to_string)
+    todo_service::delete_todo(&conn, &id).map_err(to_string)?;
+    drop(conn);
+    reminder_hud::sync_now(&app);
+    Ok(())
 }
 
 #[tauri::command]

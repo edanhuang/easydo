@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 
-use chrono::{DateTime, FixedOffset, Local, SecondsFormat, TimeZone, Utc};
+use chrono::{DateTime, FixedOffset, Local, NaiveDateTime, NaiveTime, SecondsFormat, TimeZone, Utc};
 use rusqlite::{params, Connection, OptionalExtension};
 
 use super::bot_service;
@@ -412,6 +412,156 @@ pub fn set_todo_suspended(
     get_todo_with_relations(conn, id)
 }
 
+/// 提醒窗口：提前 15 分钟开始在桌面右上角悬浮
+pub const REMINDER_LEAD_SECONDS: i64 = 15 * 60;
+
+/// 解析提醒时间，支持 RFC3339、`YYYY-MM-DD HH:mm`、`YYYY-MM-DDTHH:mm` 和当日 `HH:mm`（本地时区）
+pub fn parse_reminder_time(value: &str) -> Result<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(EasyDoError::invalid("提醒时间不能为空"));
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(dt.to_rfc3339_opts(SecondsFormat::Millis, true));
+    }
+    for fmt in [
+        "%Y-%m-%d %H:%M",
+        "%Y-%m-%dT%H:%M",
+        "%Y-%m-%d %H:%M:%S",
+        "%Y-%m-%dT%H:%M:%S",
+    ] {
+        if let Ok(naive) = NaiveDateTime::parse_from_str(trimmed, fmt) {
+            let local = Local
+                .from_local_datetime(&naive)
+                .earliest()
+                .ok_or_else(|| EasyDoError::invalid("本地时区无法表示该提醒时间"))?;
+            return Ok(local.to_rfc3339_opts(SecondsFormat::Millis, true));
+        }
+    }
+    for fmt in ["%H:%M", "%H:%M:%S"] {
+        if let Ok(time) = NaiveTime::parse_from_str(trimmed, fmt) {
+            let naive = Local::now().date_naive().and_time(time);
+            let local = Local
+                .from_local_datetime(&naive)
+                .earliest()
+                .ok_or_else(|| EasyDoError::invalid("本地时区无法表示该提醒时间"))?;
+            return Ok(local.to_rfc3339_opts(SecondsFormat::Millis, true));
+        }
+    }
+    Err(EasyDoError::invalid(format!(
+        "提醒时间格式无效: {trimmed}，支持 YYYY-MM-DD HH:mm、HH:mm 或 RFC3339"
+    )))
+}
+
+/// 设置或清除提醒时间。修改/清除提醒时间会重置关闭状态，以便悬浮窗实时联动；
+/// 提醒时间变更不是工作内容变更，因此不刷新 updated_at。
+pub fn set_todo_reminder(
+    conn: &mut Connection,
+    id: &str,
+    remind_at: Option<&str>,
+) -> Result<TodoWithRelations> {
+    let todo = get_todo(conn, id)?;
+    if todo.status == "archived" {
+        return Err(EasyDoError::invalid_state("已归档 Todo 不能修改提醒时间"));
+    }
+    let normalized = remind_at.map(parse_reminder_time).transpose()?;
+    let tx = conn.transaction()?;
+    let now = now_iso();
+    tx.execute(
+        "UPDATE todos SET remind_at = ?1, reminder_dismissed_stage = NULL WHERE id = ?2",
+        params![normalized, id],
+    )?;
+    let (event_type, content) = match normalized.as_deref() {
+        Some(value) => ("reminder_updated", value),
+        None => ("reminder_cleared", ""),
+    };
+    insert_event(&tx, id, event_type, content, &now)?;
+    tx.commit()?;
+    get_todo_with_relations(conn, id)
+}
+
+/// 关闭悬浮提醒：
+/// - stage == "upcoming"：提前提醒阶段关闭，到正点未完成仍会再次弹出；
+/// - stage == "due"：到点/超时阶段关闭，之后不再弹出（除非用户重新修改提醒时间）。
+pub fn dismiss_todo_reminder(
+    conn: &mut Connection,
+    id: &str,
+    stage: &str,
+) -> Result<TodoWithRelations> {
+    if stage != "upcoming" && stage != "due" {
+        return Err(EasyDoError::invalid(format!(
+            "无效提醒关闭阶段: {stage}，可选 upcoming|due"
+        )));
+    }
+    let todo = get_todo(conn, id)?;
+    if todo.remind_at.is_none() {
+        return get_todo_with_relations(conn, id);
+    }
+    let next_stage = if todo.reminder_dismissed_stage.as_deref() == Some("due") {
+        "due"
+    } else {
+        stage
+    };
+    conn.execute(
+        "UPDATE todos SET reminder_dismissed_stage = ?1 WHERE id = ?2",
+        params![next_stage, id],
+    )?;
+    get_todo_with_relations(conn, id)
+}
+
+pub fn list_active_reminders(
+    conn: &Connection,
+    now: DateTime<FixedOffset>,
+) -> Result<Vec<TodoWithRelations>> {
+    let mut stmt = conn.prepare(
+        r#"
+        SELECT id
+        FROM todos
+        WHERE deleted_at IS NULL
+          AND status = 'active'
+          AND remind_at IS NOT NULL
+        "#,
+    )?;
+    let ids = stmt
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<std::result::Result<Vec<_>, _>>()?;
+
+    let mut matched: Vec<(DateTime<FixedOffset>, TodoWithRelations)> = Vec::new();
+    for id in ids {
+        let todo = get_todo_with_relations(conn, &id)?;
+        let Some(remind_raw) = todo.remind_at.as_deref() else {
+            continue;
+        };
+        let Ok(remind_dt) = DateTime::parse_from_rfc3339(remind_raw) else {
+            continue;
+        };
+        let diff_secs = remind_dt.signed_duration_since(now).num_seconds();
+        if diff_secs > REMINDER_LEAD_SECONDS {
+            continue;
+        }
+        let dismissed = todo.reminder_dismissed_stage.as_deref();
+        if diff_secs > 0 {
+            if matches!(dismissed, Some("upcoming") | Some("due")) {
+                continue;
+            }
+        } else if dismissed == Some("due") {
+            continue;
+        }
+        matched.push((remind_dt, todo));
+    }
+
+    matched.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then_with(|| left.1.created_at.cmp(&right.1.created_at))
+    });
+    Ok(matched.into_iter().map(|(_, todo)| todo).collect())
+}
+
+pub fn list_active_reminders_now(conn: &Connection) -> Result<Vec<TodoWithRelations>> {
+    list_active_reminders(conn, Utc::now().fixed_offset())
+}
+
 pub fn complete_todo(conn: &mut Connection, id: &str) -> Result<TodoWithRelations> {
     let todo = get_todo(conn, id)?;
     match todo.status.as_str() {
@@ -625,6 +775,8 @@ pub fn get_todo_with_relations(conn: &Connection, id: &str) -> Result<TodoWithRe
         status: todo.status,
         priority: todo.priority,
         suspended_at: todo.suspended_at,
+        remind_at: todo.remind_at,
+        reminder_dismissed_stage: todo.reminder_dismissed_stage,
         extra_text: todo.extra_text,
         created_at: todo.created_at,
         updated_at: todo.updated_at,
@@ -642,8 +794,9 @@ pub fn get_todo_with_relations(conn: &Connection, id: &str) -> Result<TodoWithRe
 fn get_todo(conn: &Connection, id: &str) -> Result<Todo> {
     conn.query_row(
         r#"
-        SELECT id, detail, status, priority, suspended_at, extra_text, created_at, updated_at,
-               completed_at, archived_at, expires_at, deleted_at, delete_reason
+        SELECT id, detail, status, priority, suspended_at, remind_at, reminder_dismissed_stage,
+               extra_text, created_at, updated_at, completed_at, archived_at, expires_at,
+               deleted_at, delete_reason
         FROM todos
         WHERE id = ?1 AND deleted_at IS NULL
         "#,
@@ -655,14 +808,16 @@ fn get_todo(conn: &Connection, id: &str) -> Result<Todo> {
                 status: row.get(2)?,
                 priority: row.get(3)?,
                 suspended_at: row.get(4)?,
-                extra_text: row.get(5)?,
-                created_at: row.get(6)?,
-                updated_at: row.get(7)?,
-                completed_at: row.get(8)?,
-                archived_at: row.get(9)?,
-                expires_at: row.get(10)?,
-                deleted_at: row.get(11)?,
-                delete_reason: row.get(12)?,
+                remind_at: row.get(5)?,
+                reminder_dismissed_stage: row.get(6)?,
+                extra_text: row.get(7)?,
+                created_at: row.get(8)?,
+                updated_at: row.get(9)?,
+                completed_at: row.get(10)?,
+                archived_at: row.get(11)?,
+                expires_at: row.get(12)?,
+                deleted_at: row.get(13)?,
+                delete_reason: row.get(14)?,
             })
         },
     )
@@ -1174,5 +1329,50 @@ mod tests {
             )
             .expect("event count");
         assert_eq!(events, 1);
+    }
+
+    #[test]
+    fn reminder_two_stage_dismiss_and_time_change_reset() {
+        let mut conn = test_database();
+        let todo = create_work_todo(&mut conn, "对齐上线时间\n补充说明");
+        let original_updated = todo.updated_at.clone();
+
+        let remind_at = "2026-12-21T18:00:00.000+08:00";
+        let updated = set_todo_reminder(&mut conn, &todo.id, Some(remind_at)).expect("set reminder");
+        assert_eq!(updated.remind_at.as_deref(), Some(remind_at));
+        assert_eq!(updated.reminder_dismissed_stage, None);
+        assert_eq!(updated.updated_at, original_updated);
+
+        // 提前 20 分钟：未进入 15 分钟窗口
+        let t_minus_20 = DateTime::parse_from_rfc3339("2026-12-21T17:40:00+08:00").unwrap();
+        assert!(list_active_reminders(&conn, t_minus_20).unwrap().is_empty());
+
+        // 提前 15 分钟：进入提醒窗口
+        let t_minus_15 = DateTime::parse_from_rfc3339("2026-12-21T17:45:00+08:00").unwrap();
+        assert_eq!(list_active_reminders(&conn, t_minus_15).unwrap().len(), 1);
+
+        // 提前阶段关闭后，在提前阶段不再弹出
+        dismiss_todo_reminder(&mut conn, &todo.id, "upcoming").expect("dismiss upcoming");
+        let t_minus_5 = DateTime::parse_from_rfc3339("2026-12-21T17:55:00+08:00").unwrap();
+        assert!(list_active_reminders(&conn, t_minus_5).unwrap().is_empty());
+
+        // 到点仍未完成：再次弹出
+        let t_due = DateTime::parse_from_rfc3339("2026-12-21T18:00:00+08:00").unwrap();
+        assert_eq!(list_active_reminders(&conn, t_due).unwrap().len(), 1);
+
+        // 到点阶段再次关闭：之后不再弹出
+        dismiss_todo_reminder(&mut conn, &todo.id, "due").expect("dismiss due");
+        let t_overdue = DateTime::parse_from_rfc3339("2026-12-21T18:10:00+08:00").unwrap();
+        assert!(list_active_reminders(&conn, t_overdue).unwrap().is_empty());
+
+        // 修改提醒时间：重置关闭状态，重新联动
+        let new_remind = "2026-12-21T18:20:00.000+08:00";
+        let changed = set_todo_reminder(&mut conn, &todo.id, Some(new_remind)).expect("update reminder");
+        assert_eq!(changed.reminder_dismissed_stage, None);
+        assert_eq!(list_active_reminders(&conn, t_overdue).unwrap().len(), 1);
+
+        // 完成后不再提醒
+        complete_todo(&mut conn, &todo.id).expect("complete");
+        assert!(list_active_reminders(&conn, t_overdue).unwrap().is_empty());
     }
 }

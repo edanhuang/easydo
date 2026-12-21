@@ -8,6 +8,8 @@ pub struct Todo {
     pub status: String,
     pub priority: String,
     pub suspended_at: Option<String>,
+    pub remind_at: Option<String>,
+    pub reminder_dismissed_stage: Option<String>,
     pub extra_text: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -47,6 +49,8 @@ pub struct TodoWithRelations {
     pub status: String,
     pub priority: String,
     pub suspended_at: Option<String>,
+    pub remind_at: Option<String>,
+    pub reminder_dismissed_stage: Option<String>,
     pub extra_text: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -113,6 +117,13 @@ pub struct ShortcutSettings {
 pub struct AppearanceSettings {
     pub version: u16,
     pub mode: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderHudSettings {
+    pub version: u16,
+    pub enabled: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
