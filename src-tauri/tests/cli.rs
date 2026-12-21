@@ -388,7 +388,7 @@ fn skills_list_and_install_are_isolated_and_idempotent() {
         .assert()
         .success()
         .stdout(predicate::str::contains("\"name\": \"easydo\""))
-        .stdout(predicate::str::contains("\"version\": \"0.5.1\""));
+        .stdout(predicate::str::contains("\"version\": \"0.7.0\""));
     cli()
         .env("EASYDO_HOME", home.path())
         .args(["skills", "install", "easydo", "--agent", "all", "--json"])

@@ -27,9 +27,13 @@ easydo list --status all --json
 
 ```bash
 easydo add "任务内容" --group 工作 --json
+easydo add "任务内容" --group 工作 --remind "2026-12-21 18:00" --json
 easydo update <todo-id-or-unique-prefix> --detail "新内容" --json
 easydo mark <todo-id-or-unique-prefix> --priority high --json
 easydo mark <todo-id-or-unique-prefix> --priority normal --json
+easydo mark <todo-id-or-unique-prefix> --remind "2026-12-21 18:00" --json
+easydo mark <todo-id-or-unique-prefix> --remind 18:00 --json
+easydo mark <todo-id-or-unique-prefix> --clear-remind --json
 easydo done <todo-id-or-unique-prefix> --json
 easydo archive <todo-id-or-unique-prefix> --json
 easydo inbox add "暂存内容" --json

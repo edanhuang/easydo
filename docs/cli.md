@@ -39,11 +39,15 @@ Create and update todos:
 
 ```bash
 easydo add "整理检查合并方案" --group 工作
+easydo add "评审会议" --group 工作 --remind "2026-12-21 18:00"
 easydo update <todo-id-or-unique-prefix> --detail "更新后的内容"
 easydo mark <todo-id-or-unique-prefix> --priority high
 easydo mark <todo-id-or-unique-prefix> --priority normal
 easydo mark <todo-id-or-unique-prefix> --suspend
 easydo mark <todo-id-or-unique-prefix> --resume
+easydo mark <todo-id-or-unique-prefix> --remind "2026-12-21 18:00"
+easydo mark <todo-id-or-unique-prefix> --remind 18:00
+easydo mark <todo-id-or-unique-prefix> --clear-remind
 easydo done <todo-id-or-unique-prefix>
 easydo archive <todo-id-or-unique-prefix>
 ```
@@ -72,7 +76,7 @@ If the App and CLI are both closed at 03:00, cleanup runs the next time either o
 
 ## Agent Skills
 
-EasyDo includes the `easydo` Skill 0.5.1. It instructs Agents to use the CLI instead of editing SQLite directly and keeps Todo text to "where things stand and what is next" rather than a work log or a full future plan. Work-result synchronization is not done inside the conversation; it is handled by [Agent Work Sync](agent-sync.md).
+EasyDo includes the `easydo` Skill 0.7.0. It instructs Agents to use the CLI instead of editing SQLite directly and keeps Todo text to "where things stand and what is next" rather than a work log or a full future plan. Work-result synchronization is not done inside the conversation; it is handled by [Agent Work Sync](agent-sync.md).
 
 ```bash
 easydo skills list
